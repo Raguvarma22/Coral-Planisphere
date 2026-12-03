@@ -815,18 +815,20 @@
             if (progress && Number.isInteger(progress.highestUnlockedLevel)) {
               highestUnlockedLevel = Math.max(0, Math.min(LEVELS.length - 1, progress.highestUnlockedLevel));
             }
+            if (progress && typeof progress.muted === "boolean") muted = progress.muted;
           }
           note.textContent = "Unlocked tides are saved in this browser.";
         } catch (error) {
           console.warn("Unable to load campaign progress.", error);
           note.textContent = "Browser storage is unavailable; unlocked tides may not persist.";
         }
+        updateMuteButton();
         populateLevelSelect();
       }
 
       function saveProgress() {
         try {
-          window.localStorage.setItem(PROGRESS_KEY, JSON.stringify({ highestUnlockedLevel }));
+          window.localStorage.setItem(PROGRESS_KEY, JSON.stringify({ highestUnlockedLevel, muted }));
           document.getElementById("progress-note").textContent = "Unlocked tides are saved in this browser.";
         } catch (error) {
           console.warn("Unable to save campaign progress.", error);
@@ -1815,6 +1817,12 @@
 
       function toggleMute() {
         muted = !muted;
+        updateMuteButton();
+        saveProgress();
+        if (!muted) ensureAudio();
+      }
+
+      function updateMuteButton() {
         const button = document.getElementById("audio-toggle");
         button.textContent = muted ? "×" : "♫";
         button.setAttribute("aria-label", muted ? "Enable audio" : "Mute audio");
@@ -1822,7 +1830,6 @@
         if (audioMaster && audioContext) {
           audioMaster.gain.setTargetAtTime(muted ? 0 : .2, audioContext.currentTime, .02);
         }
-        if (!muted) ensureAudio();
       }
 
       function setPaused(value) {
