@@ -274,6 +274,58 @@
       letter-spacing: .2em;
     }
 
+    .level-picker {
+      display: grid;
+      gap: 8px;
+      margin: 20px auto 14px;
+      text-align: left;
+    }
+
+    .level-picker label {
+      color: #a9c2b9;
+      font-size: 9px;
+      letter-spacing: .18em;
+      text-transform: uppercase;
+    }
+
+    .level-picker select {
+      width: 100%;
+      min-height: 40px;
+      padding: 0 12px;
+      border: 1px solid rgba(209, 222, 197, .25);
+      border-radius: 3px;
+      background: rgba(5, 23, 31, .75);
+      color: #dce8df;
+      font: inherit;
+      font-size: 10px;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+
+    .level-picker select:focus-visible {
+      border-color: var(--gold);
+      outline: 2px solid rgba(215, 189, 133, .45);
+      outline-offset: 2px;
+    }
+
+    #progress-note {
+      min-height: 1.5em;
+      margin: 10px auto 0;
+      color: #769691;
+      font-size: 9px;
+      letter-spacing: .08em;
+      line-height: 1.5;
+    }
+
+    .pause-card h2 { font-size: clamp(22px, 5vw, 34px); }
+
+    .pause-actions {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 9px;
+    }
+
     .screen-overlay:not(.hidden) { animation: veil-in .8s ease both; }
     #victory-overlay {
       background: rgba(3, 17, 26, .84);
@@ -321,6 +373,7 @@
         <div class="corner-controls" aria-label="Puzzle controls">
           <button class="icon-button" id="undo" type="button" aria-label="Undo move (Z)" title="Undo move · Z">↶</button>
           <button class="icon-button" id="reset" type="button" aria-label="Reset puzzle (R)" title="Reset puzzle · R">⟲</button>
+          <button class="icon-button" id="pause-toggle" type="button" aria-label="Pause game (P)" title="Pause game · P">Ⅱ</button>
           <button class="icon-button" id="audio-toggle" type="button" aria-label="Mute audio" title="Toggle audio">♫</button>
         </div>
       </div>
@@ -341,7 +394,12 @@
       <p class="eyebrow">A living map beneath the waves</p>
       <h2>CORAL<br>PLANISPHERE</h2>
       <p>Turn the ancient rings. Trace the constellations. Awaken the reef.</p>
+      <div class="level-picker">
+        <label for="level-select">Choose an unlocked tide</label>
+        <select id="level-select"></select>
+      </div>
       <button id="start-game" class="primary-action" type="button">Awaken Reef</button>
+      <p id="progress-note" role="status" aria-live="polite"></p>
     </div>
   </section>
   <section id="victory-overlay" class="screen-overlay hidden" aria-live="polite">
@@ -350,6 +408,17 @@
       <h2 id="victory-title">THE REEF REMEMBERS</h2>
       <p id="victory-copy">The sky-light finds its way home.</p>
       <button id="next-level" class="primary-action" type="button">Continue</button>
+    </div>
+  </section>
+  <section id="pause-overlay" class="screen-overlay hidden" aria-label="Game paused" aria-live="polite">
+    <div class="title-card pause-card">
+      <p class="eyebrow">The current is still</p>
+      <h2>REEF AT REST</h2>
+      <p>Your puzzle and the tide are paused.</p>
+      <div class="pause-actions">
+        <button id="resume-game" class="primary-action" type="button">Resume Current</button>
+        <button id="restart-paused" type="button">Restart Puzzle</button>
+      </div>
     </div>
   </section>
 
@@ -370,6 +439,7 @@
         pearl: { core: "#fff5d5", glow: "#eaf7ff", dark: "#b9d8da" }
       };
       const ROMAN_NUMERALS = ["I", "II", "III", "IV", "V"];
+      const PROGRESS_KEY = "coralPlanisphere.progress";
 
       let width = 0;
       let height = 0;
@@ -384,7 +454,9 @@
       let toastTimer = 0;
       let won = false;
       let levelIndex = 0;
+      let highestUnlockedLevel = 0;
       let gameStarted = false;
+      let paused = false;
       let portalCharge = 0;
       let portalErupting = false;
       let eruptionTimer = 0;
@@ -411,6 +483,7 @@
       let rings = [];
       const titleOverlay = document.getElementById("title-overlay");
       const victoryOverlay = document.getElementById("victory-overlay");
+      const pauseOverlay = document.getElementById("pause-overlay");
       const levelLabel = document.getElementById("level-number");
       const LEVELS = [
         {
@@ -716,6 +789,50 @@
           Math.round(normalizeAngle(rings[selectedRing].angle) * 180 / Math.PI) + "°";
         updateCoreReadout();
         if (width && height) rings.forEach(ring => ring.update(0));
+      }
+
+      function populateLevelSelect() {
+        const select = document.getElementById("level-select");
+        select.replaceChildren();
+        LEVELS.forEach((level, index) => {
+          const option = document.createElement("option");
+          option.value = String(index);
+          option.textContent = ROMAN_NUMERALS[index] + " · " + level.name;
+          option.disabled = index > highestUnlockedLevel;
+          select.append(option);
+        });
+        select.value = String(highestUnlockedLevel);
+        document.getElementById("start-game").textContent =
+          highestUnlockedLevel > 0 ? "Continue Journey" : "Awaken Reef";
+      }
+
+      function loadProgress() {
+        const note = document.getElementById("progress-note");
+        try {
+          const stored = window.localStorage.getItem(PROGRESS_KEY);
+          if (stored) {
+            const progress = JSON.parse(stored);
+            if (progress && Number.isInteger(progress.highestUnlockedLevel)) {
+              highestUnlockedLevel = Math.max(0, Math.min(LEVELS.length - 1, progress.highestUnlockedLevel));
+            }
+          }
+          note.textContent = "Unlocked tides are saved in this browser.";
+        } catch (error) {
+          console.warn("Unable to load campaign progress.", error);
+          note.textContent = "Browser storage is unavailable; unlocked tides may not persist.";
+        }
+        populateLevelSelect();
+      }
+
+      function saveProgress() {
+        try {
+          window.localStorage.setItem(PROGRESS_KEY, JSON.stringify({ highestUnlockedLevel }));
+          document.getElementById("progress-note").textContent = "Unlocked tides are saved in this browser.";
+        } catch (error) {
+          console.warn("Unable to save campaign progress.", error);
+          document.getElementById("progress-note").textContent =
+            "Browser storage is unavailable; unlocked tides may not persist.";
+        }
       }
 
       function slotPosition(ringIndex, slotIndex) {
@@ -1708,6 +1825,28 @@
         if (!muted) ensureAudio();
       }
 
+      function setPaused(value) {
+        if (!gameStarted || portalErupting || victoryOpen) return;
+        paused = value;
+        pauseOverlay.classList.toggle("hidden", !paused);
+        const button = document.getElementById("pause-toggle");
+        button.textContent = paused ? "▶" : "Ⅱ";
+        button.setAttribute("aria-label", paused ? "Resume game (P)" : "Pause game (P)");
+        button.title = paused ? "Resume game · P" : "Pause game · P";
+        if (paused && pointer.down) {
+          const ring = rings[pointer.ring];
+          pointer.down = false;
+          if (ring) {
+            ring.dragging = false;
+            ring.target = Math.round(ring.angle / STEP) * STEP;
+          }
+        }
+      }
+
+      function togglePause() {
+        setPaused(!paused);
+      }
+
       function beginPortalEruption() {
         if (portalErupting) return;
         won = true;
@@ -1720,6 +1859,9 @@
 
       function showVictoryScreen() {
         victoryOpen = true;
+        highestUnlockedLevel = Math.min(LEVELS.length - 1, Math.max(highestUnlockedLevel, levelIndex + 1));
+        saveProgress();
+        populateLevelSelect();
         const finalLevel = levelIndex === LEVELS.length - 1;
         document.getElementById("victory-eyebrow").textContent =
           "Level " + ROMAN_NUMERALS[levelIndex] + " · portal stabilized";
@@ -1745,14 +1887,23 @@
       }
 
       document.getElementById("start-game").addEventListener("click", () => {
+        const chosenLevel = Number(document.getElementById("level-select").value);
+        if (!Number.isInteger(chosenLevel) || chosenLevel < 0 || chosenLevel > highestUnlockedLevel) {
+          toast("Choose an unlocked tide.");
+          return;
+        }
+        loadLevel(chosenLevel);
         gameStarted = true;
         titleOverlay.classList.add("hidden");
         ensureAudio();
-        toast("The first constellation awaits.");
+        toast(LEVELS[chosenLevel].name + " awaits.");
       });
       document.getElementById("next-level").addEventListener("click", advanceCampaign);
       document.getElementById("audio-toggle").addEventListener("click", toggleMute);
       document.getElementById("undo").addEventListener("click", undoMove);
+      document.getElementById("pause-toggle").addEventListener("click", togglePause);
+      document.getElementById("resume-game").addEventListener("click", () => setPaused(false));
+      document.getElementById("restart-paused").addEventListener("click", resetGame);
 
       function updateReadout() {
         const ring = rings[selectedRing];
@@ -1855,7 +2006,13 @@
       });
 
       window.addEventListener("keydown", event => {
-        if (!gameStarted || portalErupting || victoryOpen) return;
+        const key = event.key.toLowerCase();
+        if (key === "p" || key === "escape") {
+          event.preventDefault();
+          togglePause();
+          return;
+        }
+        if (!gameStarted || portalErupting || victoryOpen || paused) return;
         if (event.key === "ArrowLeft" || event.key.toLowerCase() === "q") {
           event.preventDefault();
           storeUndoState();
@@ -1881,6 +2038,12 @@
 
       function resetGame() {
         loadLevel(levelIndex);
+        paused = false;
+        pauseOverlay.classList.add("hidden");
+        const pauseButton = document.getElementById("pause-toggle");
+        pauseButton.textContent = "Ⅱ";
+        pauseButton.setAttribute("aria-label", "Pause game (P)");
+        pauseButton.title = "Pause game · P";
         particles = [];
         shake = 0;
         hoveredRing = -1;
@@ -1922,6 +2085,7 @@
 
       function init() {
         loadLevel(0);
+        loadProgress();
         resize();
         window.addEventListener("resize", resize);
         updateReadout();
@@ -1931,6 +2095,10 @@
       function frame(time) {
         const dt = Math.min(.04, (time - (lastTime || time)) / 1000);
         lastTime = time;
+        if (paused) {
+          requestAnimationFrame(frame);
+          return;
+        }
         updateTide(time);
         rings.forEach(ring => {
           const wasMoving = !ring.isSettled();
