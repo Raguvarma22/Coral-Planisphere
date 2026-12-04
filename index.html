@@ -370,6 +370,7 @@
         <div id="current-state">Middle · idle</div>
         <div id="core-state" class="readout-label" style="margin-top:8px">Glyphs · 0/2 aligned</div>
         <div id="move-count" class="readout-label" style="margin-top:6px">Moves · 0</div>
+        <div id="level-time" class="readout-label" style="margin-top:6px">Time · 00:00</div>
         <div class="level-indicator"><span>Level</span><strong id="level-number">I</strong><span>/ V</span></div>
         <div class="corner-controls" aria-label="Puzzle controls">
           <button class="icon-button" id="undo" type="button" aria-label="Undo move (Z)" title="Undo move · Z">↶</button>
@@ -459,6 +460,7 @@
       let gameStarted = false;
       let paused = false;
       let moveCount = 0;
+      let elapsedSeconds = 0;
       let portalCharge = 0;
       let portalErupting = false;
       let eruptionTimer = 0;
@@ -791,6 +793,8 @@
           Math.round(normalizeAngle(rings[selectedRing].angle) * 180 / Math.PI) + "°";
         moveCount = 0;
         updateMoveCount();
+        elapsedSeconds = 0;
+        updateLevelTimer();
         updateCoreReadout();
         if (width && height) rings.forEach(ring => ring.update(0));
       }
@@ -1927,6 +1931,13 @@
         document.getElementById("move-count").textContent = "Moves · " + moveCount;
       }
 
+      function updateLevelTimer() {
+        const totalSeconds = Math.floor(elapsedSeconds);
+        const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, "0");
+        const seconds = String(totalSeconds % 60).padStart(2, "0");
+        document.getElementById("level-time").textContent = "Time · " + minutes + ":" + seconds;
+      }
+
       function recordMove() {
         if (!gameStarted || paused || won) return;
         moveCount++;
@@ -2126,6 +2137,10 @@
         if (paused) {
           requestAnimationFrame(frame);
           return;
+        }
+        if (gameStarted && !won) {
+          elapsedSeconds += dt;
+          updateLevelTimer();
         }
         updateTide(time);
         rings.forEach(ring => {
